@@ -2,10 +2,9 @@
 
 [![CI Tests](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/actions/workflows/ci.yml)
 
-
 A reproducible, multi-stage Docker execution harness wrapping the [STIsim](https://github.com/starsimhub/stisim) agent-based modeling framework (`hivsim` Zimbabwe example).
 
-This repository implements **Phase 1 and Phase 2** of a cloud simulation architecture: packaging scenario-agnostic STIsim simulation runs in isolated, non-root containers with automated unit and regression testing prior to scaling onto cloud batch orchestration and remote storage.
+This repository implements **Phase 1, Phase 2, and the core orchestration foundation of Phase 3** of a cloud simulation architecture: packaging scenario-agnostic STIsim simulation runs in isolated, non-root containers backed by a platform-independent, executable-independent orchestration layer (`Job` -> `TaskBatch` -> `Task` -> `IPlatform`) with local filesystem execution (`LocalFilesPlatform`) prior to scaling onto Kubernetes and AWS cloud infrastructure.
 
 ---
 
@@ -47,6 +46,31 @@ docker compose --profile dev run --rm --build dev-service bash
 python run_stisim.py -f frames/zimbabwe
 ```
 
+---
+
+## Orchestration Architecture (`orchestration/`)
+
+To decouple *what* is executed from *where* and *how* it runs, the `orchestration` package provides platform-independent, executable-independent workflow primitives alongside a concrete local development backend:
+
+```text
+[Job]                                    # Top-level workflow unit: shared assets, metadata, and batches
+ +-- 1..* [TaskBatch]                    # Execution group of tasks scheduled/tracked together
+ |         +-- 1..* [Task]               # Atomic unit of work: argv command list, per-task input_dir, metadata
+ |
+ v (submitted to)
+[IPlatform]                              # Backend-agnostic interface: stage_job() -> run() -> collect_results()
+ |   ^
+ |   | (implements)
+ |  [LocalFilesPlatform]                 # Local dev/CI backend: isolated staging, read-only input mounts,
+ |                                       # ephemeral workspaces, attempt logs, atomic _SUCCESS.json promotion
+ v (run() returns)
+[JobSummary]                             # Standardized execution report (batch/task pass/fail counts & IDs)
+```
+
+### Key Execution Guarantees (`LocalFilesPlatform`)
+* **Two-Tier Input Isolation:** Job-level `shared_assets` are staged once per job (`<stage_root>/<job_id>/assets/`) and mounted read-only into each task's ephemeral runtime workspace (`inputs/`), alongside copies of task-specific input files (`tasks/<task_id>/assets/`).
+* **Attempt Sandboxing & Audit Logs:** Each task execution runs inside a fresh temporary directory with `shell=False`, recording per-command `stdout`/`stderr` logs and `status.json` under `tasks/<task_id>/attempts/<attempt_id>/`.
+* **Atomic Promotion & Idempotency:** Only when all commands in a task exit `0` are `outputs/` promoted to `tasks/<task_id>/output/` and `_SUCCESS.json` written atomically. Already-succeeded tasks are skipped on re-runs, and `collect_results()` refuses to collect incomplete jobs unless every task has `_SUCCESS.json`.
 
 ---
 
@@ -79,8 +103,9 @@ The multi-stage `Dockerfile` separates local engine development, minimal product
 ├── docker-compose.yml         # Service profiles (dev, prod, test)
 ├── .env.example               # Template for FRAMES_DIR and STISIM_REPO_PATH Compose variables
 ├── run_stisim.py              # STIsim scenario-agnostic CLI orchestration entrypoint
+├── orchestration/             # Platform-independent primitives (Job, TaskBatch, Task, IPlatform) & LocalFilesPlatform
 ├── examples/zimbabwe/         # Reference simulation frame (__init__.py + co-located input/)
-├── tests/                     # Unit and deterministic regression tests
+├── tests/                     # Unit, orchestration, and deterministic regression tests
 └── pyproject.toml             # Project metadata and dependencies
 ```
 
@@ -98,8 +123,17 @@ The multi-stage `Dockerfile` separates local engine development, minimal product
 * **Phase 1 (Complete):** Multi-stage containerization (`dev`, `prod`, `test`), CLI orchestration harness (`run_stisim.py`), automated unit/regression testing, and GitHub Actions CI.
 * **Phase 2 (Complete):** Decoupled simulation execution from scenario-specific configuration by introducing a `-f / --frame` module interface (each frame directory exposing `make_sim(seed)` alongside a co-located `input/` directory), turning `run_stisim.py` into a scenario-agnostic execution harness:
   * [Abstract model configuration and inputs into pluggable project packages](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/issues/3)
-* **Phase 3 (Planned):** Containerized batch execution on Kubernetes and AWS cloud infrastructure with remote object storage persistence:
-  * [Evaluate Kubernetes orchestration for parallel STIsim runs](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/issues/5)
-  * [Evaluate AWS cloud deployment and storage integration via Kubernetes](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/issues/6)
-* **Phase 4 (Planned):** Downstream data retrieval, aggregation, and diagnostic visualization pipeline.
-* **Phase 5 (Planned):** Evolve the execution harness to be fully model-agnostic across any domain.
+* **Phase 3 (In Progress):** Containerized batch execution on Kubernetes and AWS cloud infrastructure with remote object storage persistence:
+  * **Milestone 3A (Complete):** Core platform-independent, executable-independent orchestration abstractions (`Job`, `TaskBatch`, `Task`, `JobSummary`, `IPlatform`) and `LocalFilesPlatform` with automated unit and integration tests.
+    * [Create platform-independent orchestration classes](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/issues/10)
+    * [Create LocalFilesPlatform](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/issues/11)
+  * **Milestone 3B (Planned):** Platform configuration schema (`platforms.yaml`), `PlatformFactory`, and refactoring `run_stisim.py` to submit jobs through `IPlatform`:
+    * [Create PlatformFactory and platform configuration file](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/issues/12)
+  * **Milestone 3C (Planned):** Platform-independent pull-based `ITaskQueue` contract and standalone worker entrypoint (`M` workers dynamically pulling `N` tasks).
+  * **Milestone 3D (Planned):** Local Kubernetes (`kind`/`minikube`) platform backend:
+    * [Evaluate Kubernetes orchestration for parallel STIsim runs](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/issues/5)
+  * **Milestone 3E (Planned):** AWS cloud platform backend:
+    * [Evaluate AWS cloud deployment and storage integration via Kubernetes](https://github.com/clark-kirkman-iv/stisim-cloud-pipeline/issues/6)
+* **Phase 4 (Planned):** Evolve the execution harness to be fully model-agnostic across any domain.
+* **Phase 5 (Planned):** Migrate task/attempt state tracking, execution history, and completion markers from file-based JSON markers (`_SUCCESS.json`, `status.json`) to a relational SQL database backend.
+* **Phase 6 (Planned):** Downstream data retrieval, aggregation, and diagnostic visualization pipeline.
