@@ -61,4 +61,4 @@ services:
     volumes:
       # Mounts the repo, including tests/ (tests refers to examples/zimbabwe by default, so doing whole cwd)
       - .:/app/workspace:ro
-    command: pytest -p no:cacheprovider tests/test_stisim_harness.py
+    command: pytest -p no:cacheprovider tests/
