@@ -317,8 +317,15 @@ class LocalFilesPlatform(IPlatform):
         """Execute a single argv command tuple, persist stdout/stderr logs, and return (succeeded, logs)."""
         started_at = datetime.now(timezone.utc).isoformat()
         extra_args = {} if env is None else {'env': env}
+
+        # making sure the subprocess (e.g. on WINDOWS, sigh) uses the "current" command the "current" environment would use (e.g. current python, not some system python)
+        resolved_command = list(command)
+        if len(resolved_command) > 0 and env is not None:
+            resolved_exe = shutil.which(resolved_command[0], path=env.get("PATH"))
+            if resolved_exe is not None:
+                resolved_command[0] = resolved_exe
         try:
-            proc = subprocess.run(command, cwd=work_dir, capture_output=True, text=True, check=False, **extra_args)
+            proc = subprocess.run(resolved_command, cwd=work_dir, capture_output=True, text=True, check=False, **extra_args)
             finished_at = datetime.now(timezone.utc).isoformat()
             stdout_text = proc.stdout
             stderr_text = proc.stderr
