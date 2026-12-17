@@ -115,7 +115,7 @@ def test_create_raises_when_platform_yaml_missing_and_lists_available(tmp_path: 
     Path(tmp_path, "alpha.yaml").write_text(_to_yaml(yaml_dict), encoding="utf-8")
     Path(tmp_path, "beta.yaml").write_text(_to_yaml(yaml_dict), encoding="utf-8")
 
-    with pytest.raises(FileNotFoundError, match="Unknown platform 'missing'.*\['alpha', 'beta'\]"):
+    with pytest.raises(FileNotFoundError, match=r"Unknown platform 'missing'.*\['alpha', 'beta'\]"):
         PlatformFactory.create(platform_name="missing", platforms_dir=tmp_path)
 
 
@@ -181,7 +181,7 @@ def test_create_rejects_unknown_configuration_keys(tmp_path: Path) -> None:
         "made_up_param": 123
     }
     Path(tmp_path, "extra_key.yaml").write_text(_to_yaml(yaml_dict), encoding="utf-8")
-    with pytest.raises(ValueError, match="Unknown configuration key\(s\).*\['made_up_param'\]"):
+    with pytest.raises(ValueError, match=r"Unknown configuration key\(s\).*\['made_up_param'\]"):
         PlatformFactory.create(platform_name="extra_key", platforms_dir=tmp_path)
 
 
@@ -194,5 +194,5 @@ def test_create_rejects_missing_required_configuration_keys(tmp_path: Path) -> N
         "keep_attempts": "true"
     }
     Path(tmp_path, "missing_req.yaml").write_text(_to_yaml(yaml_dict), encoding="utf-8")
-    with pytest.raises(ValueError, match="Missing required configuration key\(s\).*\['stage_root'\]"):
+    with pytest.raises(ValueError, match=r"Missing required configuration key\(s\).*\['stage_root'\]"):
         PlatformFactory.create(platform_name="missing_req", platforms_dir=tmp_path)
