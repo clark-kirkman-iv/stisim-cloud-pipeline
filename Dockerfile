@@ -36,7 +36,7 @@ WORKDIR /app
 RUN useradd -m appuser && chown -R appuser:appuser /app
 
 # Install standard stisim package from PyPI
-RUN pip install --no-cache-dir "stisim~=2.0" "starsim>=3.7.0,<4.0.0"
+RUN pip install --no-cache-dir "stisim>=1.7.0,<2.0.0" "starsim>=3.7.0,<4.0.0"
 
 # Switch to non-root user and standardize workspace
 USER appuser
