@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Clone stisim framework, install in editable mode, and reset empty mount point
-RUN git clone https://github.com/starsimhub/stisim /stisim \
+RUN git clone --depth 1 --branch v1.7.1 https://github.com/starsimhub/stisim /stisim \
     && pip install --no-cache-dir -e /stisim[dev] "starsim>=3.7.0,<4.0.0" \
     && rm -rf /stisim \
     && mkdir /stisim \

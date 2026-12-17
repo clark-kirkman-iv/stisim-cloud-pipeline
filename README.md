@@ -36,16 +36,17 @@ python -m cli.run -f zimbabwe -w tests/scripts/overrides_zimbabwe_mixed_jobs.py 
 ### 2. Run Automated Unit & Regression Tests (Containerized)
 Builds the `test` stage (inheriting directly from `production` and adding `pytest` + `pyyaml`) and executes the test suite:
 ```bash
+cp .env.example .env
 docker compose --profile test run --rm --build test-service
 ```
 
 ### 3. Interactive Engine Developer Environment (for stisim model development/debugging)
 Mounts your live `run_stisim.py` and `FRAMES_DIR` alongside an editable local clone of `stisim` (defaulting to `../stisim`; override with `STISIM_REPO_PATH`) for debugging model internals:
 ```bash
-# Configure .env and clone upstream stisim adjacent to this repo (first-time setup)
+# Configure .env and clone stisim v1.7.1 (Starsim v3) adjacent to this repo (first-time setup)
 cp .env.example .env
 mkdir -p output
-git clone https://github.com/starsimhub/stisim.git ../stisim
+git clone --branch v1.7.1 https://github.com/starsimhub/stisim.git ../stisim
 
 # Launch interactive developer container
 docker compose --profile dev run --rm --build dev-service bash
