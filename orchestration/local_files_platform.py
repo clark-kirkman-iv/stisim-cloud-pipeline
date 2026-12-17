@@ -136,7 +136,8 @@ class LocalFilesPlatform(IPlatform):
         # this ensures that the users *current* execution environment (e.g. their current python) is given priority for use.
         env = os.environ.copy()
         exe_dir = os.path.dirname(sys.executable)
-        env["PATH"] = f"{exe_dir}{os.pathsep}{env.get('PATH', '')}"
+        current_path = env.pop("Path", "") or env.pop("PATH", "")
+        env["PATH"] = f"{exe_dir}{os.pathsep}{current_path}" if current_path else exe_dir
         return env
 
     def run(self, job: Job) -> JobSummary:
