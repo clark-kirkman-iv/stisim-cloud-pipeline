@@ -67,7 +67,7 @@ class LocalFilesPlatform(IPlatform):
         """Return the canonical promoted output directory path for a given task_id within job_id."""
         return Path(self.get_task_stage_dir(job_id=job_id, task_id=task_id), "output")
 
-    def stage_job(self, job: Job) -> None:
+    def stage_job(self, job: Job, dry_run: bool = False) -> None:
         """Stage shared job assets, per-task assets, and serialized batch/job specs for a Job."""
         if not isinstance(job, Job):
             raise TypeError(f"Expected a Job instance; got {type(job).__name__}.")
@@ -75,6 +75,9 @@ class LocalFilesPlatform(IPlatform):
         job_dir = self.get_job_stage_dir(job_id=job.job_id)
         if job_dir.exists():
             raise FileExistsError(f"Job staging directory already exists: {job_dir}")
+
+        if dry_run:
+            return None
 
         # 1. Copy Job-level shared assets once into Path(job_dir, "assets")
         staged_job_assets = self._stage_job_assets(job, job_dir)

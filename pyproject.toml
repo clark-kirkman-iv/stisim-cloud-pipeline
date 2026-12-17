@@ -4,22 +4,23 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "stisim-cloud-pipeline"
-version = "0.2.0"
+version = "0.3.0"
 description = "Containerized, scenario-agnostic execution harness for STIsim simulations"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "stisim",
     "pandas",
+    "pyyaml"
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
+    "pytest"
 ]
 
 [tool.setuptools]
-py-modules = ["run_stisim"]
+packages = ["orchestration", "cli"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

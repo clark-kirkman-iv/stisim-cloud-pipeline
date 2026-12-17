@@ -11,7 +11,7 @@ class IPlatform(ABC):
     """Abstract orchestration interface implemented by local, cluster, and cloud backends."""
 
     @abstractmethod
-    def stage_job(self, job: Job) -> None:
+    def stage_job(self, job: Job, dry_run: bool = False) -> None:
         """Stage shared assets, per-task inputs, and serialized batch/job specs for a Job."""
 
     @abstractmethod

@@ -35,7 +35,7 @@ services:
       target: production
     image: stisim-hiv:3.14-prod
     volumes:
-      # NOTE: unlike dev-service, prod-service has run_stisim.py baked in via COPY in the Dockerfile (no mounting here)
+      # NOTE: prod-service does not bake in run_stisim.py; model runners arrive via job shared_assets
       #
       # destination for execution output, mapping back out of container
       - type: bind
@@ -61,4 +61,5 @@ services:
     volumes:
       # Mounts the repo, including tests/ (tests refers to examples/zimbabwe by default, so doing whole cwd)
       - .:/app/workspace:ro
+    # TODO: once CI is split for run_stisim.py & worker.py (forthcoming) vs stisim-cloud-pipeline, make sure this only runs tests for run_stisim.py & worker.py
     command: pytest -p no:cacheprovider tests/
