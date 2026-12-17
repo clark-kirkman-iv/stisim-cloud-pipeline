@@ -167,7 +167,10 @@ def orchestrate_job(frame: ModuleType,
     if not summary.all_succeeded:
         raise RuntimeError(f"Job '{job.job_id}' failed ({summary.n_failed_tasks}/{summary.total_tasks} tasks failed).")
 
-    platform.collect_results(job=job, destination=Path(output_dir, job_id))
+    output_dest = Path(output_dir, job_id)
+    platform.collect_results(job=job, destination=output_dest)
+    print(f"Results collected to: {output_dest}")
+
     return summary
 
 def orchestrate_frame(frame: ModuleType,
