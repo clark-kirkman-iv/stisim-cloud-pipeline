@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Clone stisim framework, install in editable mode, and reset empty mount point
 RUN git clone https://github.com/starsimhub/stisim /stisim \
-    && pip install --no-cache-dir -e /stisim[dev] \
+    && pip install --no-cache-dir -e /stisim[dev] "starsim>=3.7.0,<4.0.0" \
     && rm -rf /stisim \
     && mkdir /stisim \
     && chown -R appuser:appuser /stisim
@@ -36,7 +36,7 @@ WORKDIR /app
 RUN useradd -m appuser && chown -R appuser:appuser /app
 
 # Install standard stisim package from PyPI
-RUN pip install --no-cache-dir stisim
+RUN pip install --no-cache-dir "stisim~=2.0" "starsim>=3.7.0,<4.0.0"
 
 # Switch to non-root user and standardize workspace
 USER appuser
