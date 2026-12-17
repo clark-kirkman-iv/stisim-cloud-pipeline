@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import traceback
 from collections import Counter
 from dataclasses import replace
@@ -131,6 +132,13 @@ class LocalFilesPlatform(IPlatform):
             staged_batches.append(staged_batch)
         return staged_batches
 
+    def _build_task_env(self) -> dict[str, str]:
+        # this ensures that the users *current* execution environment (e.g. their current python) is given priority for use.
+        env = os.environ.copy()
+        exe_dir = os.path.dirname(sys.executable)
+        env["PATH"] = f"{exe_dir}{os.pathsep}{env.get('PATH', '')}"
+        return env
+
     def run(self, job: Job) -> JobSummary:
         """Execute all staged TaskBatches for the Job and return a verified JobSummary."""
         if not isinstance(job, Job):
@@ -140,6 +148,8 @@ class LocalFilesPlatform(IPlatform):
         job_assets_dir = Path(job_stage_dir, "assets")
         if not job_assets_dir.is_dir():
             raise FileNotFoundError(f"Job '{job.job_id}' has not been staged at {job_stage_dir}.")
+
+        env = self._build_task_env()
 
         succeeded_batches = 0
         failed_batch_ids: list[str] = []
@@ -162,7 +172,7 @@ class LocalFilesPlatform(IPlatform):
                             succeeded_tasks += 1
                             continue
 
-                        success = self._execute_single_task(job_input_dir, task_root, task)
+                        success = self._execute_single_task(job_input_dir, task_root, task, env=env)
                         if success:
                             succeeded_tasks += 1
                         else:
@@ -208,7 +218,7 @@ class LocalFilesPlatform(IPlatform):
         attempt_dir.mkdir(parents=True, exist_ok=False)
         return attempt_id, attempt_dir
 
-    def _execute_single_task(self, job_input_dir: Path, task_root: Path, task: Task) -> bool:
+    def _execute_single_task(self, job_input_dir: Path, task_root: Path, task: Task, env: dict[str, str] | None = None) -> bool:
         """Execute one Task in an isolated scratch directory and commit outputs if all commands pass."""
         # As we may end up attempting a task more than once (retries), we create a unique attempt directory inside the
         # task_root to hold its results post-attempt/run. This ensures separate logging/status for each attempt for
@@ -229,7 +239,7 @@ class LocalFilesPlatform(IPlatform):
 
                 # Phase 2: Execute task commands and always persist attempt logs/outputs
                 try:
-                    all_commands_ok, new_logs = self._run_all_commands(task, work_dir, attempt_dir)
+                    all_commands_ok, new_logs = self._run_all_commands(task, work_dir, attempt_dir, env=env)
                 except Exception as exc:
                     all_commands_ok = False
                     tb_str = traceback.format_exc()
@@ -284,13 +294,13 @@ class LocalFilesPlatform(IPlatform):
         # Set all items in the canonical task workspace input dir (including itself) to read-only
         self._set_read_execute_only(inputs_dir)
 
-    def _run_all_commands(self, task: Task, work_dir: Path, attempt_dir: Path) -> tuple[bool, list[dict[str, Any]]]:
+    def _run_all_commands(self, task: Task, work_dir: Path, attempt_dir: Path, env: dict[str, str] | None = None) -> tuple[bool, list[dict[str, Any]]]:
         """Run all commands in task.commands sequentially, stopping on first failure."""
         logs = []
         all_commands_ok = True
 
         for index, command in enumerate(task.commands):
-            command_ok, command_logs = self._run_command(index, command, work_dir, attempt_dir)
+            command_ok, command_logs = self._run_command(index, command, work_dir, attempt_dir, env=env)
             logs.append(command_logs)
 
             # Do not continue to next command if the current command failed in any way
@@ -302,11 +312,12 @@ class LocalFilesPlatform(IPlatform):
         return all_commands_ok, logs
 
     @staticmethod
-    def _run_command(command_index: int, command: list[str], work_dir: Path, attempt_dir: Path) -> tuple[bool, dict[str, Any]]:
+    def _run_command(command_index: int, command: list[str], work_dir: Path, attempt_dir: Path, env: dict[str, str] | None = None) -> tuple[bool, dict[str, Any]]:
         """Execute a single argv command tuple, persist stdout/stderr logs, and return (succeeded, logs)."""
         started_at = datetime.now(timezone.utc).isoformat()
+        extra_args = {} if env is None else {'env': env}
         try:
-            proc = subprocess.run(command, cwd=work_dir, capture_output=True, text=True, check=False)
+            proc = subprocess.run(command, cwd=work_dir, capture_output=True, text=True, check=False, **extra_args)
             finished_at = datetime.now(timezone.utc).isoformat()
             stdout_text = proc.stdout
             stderr_text = proc.stderr
