@@ -1,156 +1,104 @@
-import importlib
-import sys
-from types import ModuleType
+from __future__ import annotations
 
-import pandas as pd
-import shutil
-
+import argparse
+import json
 from pathlib import Path
 
-LOCAL = 'local'
-PLATFORMS = [LOCAL]
+import numpy as np
+import pandas as pd
+import sciris as sc
+import starsim as ss
+import stisim as sti
 
-DEFAULT_ARGS = {
-    'output': Path('output'),
-    'n_runs': 1,
-    'platform': LOCAL
-}
+PARAMETERS_FILENAME = "parameters.json"
 
-class InvalidPlatformException(Exception): pass
+def make_interventions():
+    """Create HIV testing interventions and PrEP."""
+    scaleup_years = np.arange(1990, 2021)
+    years = np.arange(1990, 2041)
+    n_scaleup = len(scaleup_years)
+    n_future = len(years) - n_scaleup
 
-class InvalidInputDirectory(Exception): pass
+    fsw_prob = np.concatenate([np.linspace(0, 0.75, n_scaleup), np.linspace(0.75, 0.85, n_future)])
+    gp_prob = np.concatenate([np.linspace(0, 0.5, n_scaleup), np.linspace(0.5, 0.6, n_future)])
+    low_cd4_prob = np.concatenate([np.linspace(0, 0.85, n_scaleup), np.linspace(0.85, 0.95, n_future)])
 
-def run_sim(sim, output_dir: Path, verbose: bool = False):
-    # execute
+    def fsw_eligibility(sim):
+        return sim.networks.structuredsexual.fsw & ~sim.diseases.hiv.diagnosed & ~sim.diseases.hiv.on_art
+
+    def other_eligibility(sim):
+        return ~sim.networks.structuredsexual.fsw & ~sim.diseases.hiv.diagnosed & ~sim.diseases.hiv.on_art
+
+    def low_cd4_eligibility(sim):
+        return (sim.diseases.hiv.cd4 < 200) & ~sim.diseases.hiv.diagnosed
+
+    fsw_testing = sti.HIVTest(years=years, test_prob_data=fsw_prob, name="fsw_testing", eligibility=fsw_eligibility)
+    other_testing = sti.HIVTest(years=years, test_prob_data=gp_prob, name="other_testing", eligibility=other_eligibility)
+    low_cd4_testing = sti.HIVTest(years=years, test_prob_data=low_cd4_prob, name="low_cd4_testing",
+                                  eligibility=low_cd4_eligibility)
+    prep = sti.Prep()
+
+    return [fsw_testing, other_testing, low_cd4_testing, prep]
+
+def build_sim(input_dir: Path) -> sti.Sim:
+    """Build a STIsim simulation purely from staged input files in input_dir."""
+    params_path = Path(input_dir, PARAMETERS_FILENAME)
+    if not params_path.is_file():
+        raise FileNotFoundError(f"Missing resolved parameters file: {params_path}")
+
+    all_parameters = json.loads(params_path.read_text(encoding="utf-8"))
+    data_dir = Path(input_dir, "input") if Path(input_dir, "input").is_dir() else input_dir
+
+    routed = sti.route_pars(pars=all_parameters)
+    nw_pars = dict(routed.nw)
+    hiv_pars = dict(routed.sti)
+    for k in (*routed.nw, *routed.sti):
+        all_parameters.pop(k)
+
+    init_prev = pd.read_csv(Path(data_dir, "init_prev_hiv.csv"))
+    condom_data = pd.read_csv(Path(data_dir, "condom_use.csv"))
+    art_data = pd.read_csv(Path(data_dir, "art_coverage.csv")).set_index(keys="year")
+    vmmc_data = pd.read_csv(Path(data_dir, "vmmc_coverage.csv")).set_index(keys="year")
+    hiv_data = pd.read_csv(Path(data_dir, "zimbabwe_hiv_data.csv"))
+
+    hiv = sti.HIV(init_prev_data=init_prev, **hiv_pars)
+    network = sti.StructuredSexual(condom_data=condom_data, **nw_pars)
+    art = sti.ART(coverage=art_data)
+    vmmc = sti.VMMC(coverage=vmmc_data)
+
+    intvs = make_interventions() + [art, vmmc]
+    user_intvs = sc.tolist(all_parameters.pop("interventions", []))
+
+    return sti.Sim(demographics="zimbabwe", datafolder=data_dir, diseases=[hiv],
+                   networks=[network, ss.MaternalNet(), ss.BreastfeedingNet()],
+                   interventions=intvs + user_intvs, data=hiv_data, **all_parameters)
+
+def run_sim(sim: sti.Sim, output_dir: Path, verbose: bool = False) -> None:
+    """Execute a compiled STIsim simulation and write results to output_dir."""
     sim.run()
 
-    # generate/write results
     if verbose:
         print(f"Writing results to {output_dir}")
 
-    prevalence = sim.results.hiv.prevalence[:]  # convert result to numpy.ndarray
-
-    output_file = Path(output_dir, 'prevalence.csv')
+    output_dir.mkdir(parents=True, exist_ok=True)
+    prevalence = sim.results.hiv.prevalence[:]
+    output_file = Path(output_dir, "prevalence.csv")
     pd.DataFrame(prevalence).to_csv(output_file)
 
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Execute a single STIsim simulation from staged input files.")
+    parser.add_argument("-i", "--input-dir", type=Path, default=Path("inputs"),
+                        help="Directory containing staged simulation input files (Default: inputs).")
+    parser.add_argument("-o", "--output-dir", type=Path, default=Path("outputs"),
+                        help="Directory where simulation outputs are written (Default: outputs).")
+    parser.add_argument("-v", "--verbose", action="store_true",
+                        help="Enable verbose progress logging.")
+    return parser.parse_args(argv)
 
-def load_frame(frame_path: Path, verbose: bool = False) -> ModuleType:
-    """
-        Loads a project frame/directory by path
-        Args:
-            frame_path: Path of frame (directory) to load
+def main(args: argparse.Namespace) -> None:
+    sim = build_sim(input_dir=args.input_dir)
+    run_sim(sim=sim, output_dir=args.output_dir, verbose=args.verbose)
 
-        Returns:
-            the loaded model frame (module)
-        """
-    resolved_path = frame_path.resolve()
-    parent_dir = str(resolved_path.parent)
-    if parent_dir not in sys.path:
-        sys.path.insert(0, parent_dir)
-    if verbose:
-        print(f"Loading frame: {frame_path} ...")
-    try:
-        frame = importlib.import_module(resolved_path.name)
-    except ModuleNotFoundError as e:
-        e.msg = f'Valid frame not found at path: {frame_path}'
-        raise e
-    return frame
-
-
-def parse_args():
-    import argparse
-
-    parser = argparse.ArgumentParser()
-
-    parser.add_argument('-f', '--frame', dest='frame', type=str, required=True, help=f'Frame to run (Required).')
-
-    default = DEFAULT_ARGS['n_runs']
-    parser.add_argument('-n', '--n-runs', dest='n_runs', type=int, default=default,
-                        help=f'Number of stochastic simulation variations to run (Default: {default}).')
-
-    default = DEFAULT_ARGS['output']
-    parser.add_argument('-o', '--output', dest='output_dir', type=str, default=default,
-                        help=f'Output directory for simulation results (Default: {default}).')
-
-    default = DEFAULT_ARGS['platform']
-    platforms = ', '.join(PLATFORMS)
-    parser.add_argument('-p', '--platform', dest='platform', type=str, default=default,
-                        help=f'Execution platform for simulation(s) (Available: {platforms}) (Default: {default}).')
-
-    parser.add_argument('-v', '--verbose', dest='verbose', action='store_true',
-                        help='Print more information during processing (Default: False).')
-
-    args = parser.parse_args()
-    args.output_dir = Path(args.output_dir).absolute()
-    args.frame = Path(args.frame).absolute()
-    args.frame = load_frame(args.frame, verbose=args.verbose)
-    return args
-
-
-def generate_seeds(n, base_seed):
-    if n < 1:
-        raise ValueError(f"Number of seeds must be greater than 0, not {n} .")
-
-    rand_seeds = [i for i in range(n)]
-
-    # keep the specified run number in the base config for the first simulation, esp. in case no extra runs specified
-    if base_seed in rand_seeds:
-        rand_seeds.remove(base_seed)
-        rand_seeds.insert(0, base_seed)
-    else:
-        rand_seeds[0] = base_seed  # overwriting any generated seed in index 0
-    return rand_seeds
-
-
-def _clean_directory(output_dir: Path):
-    # ensure output_dir exists and destroy all contents without removing the directory itself
-    for item in output_dir.iterdir():
-        if item.is_dir() and not item.is_symlink():
-            shutil.rmtree(item)
-        else:
-            item.unlink()
-
-def run_local(project, rand_seeds: list[int], output_dir: Path, verbose: bool = False):
-    # Simple, serial execution of each stochastic variant locally. Each variant gets a different random seed and a
-    # different output subdirectory
-
-    # ensure we have a clean root output directory to contain the individual simulation results
-    output_dir.mkdir(parents=True, exist_ok=True)
-    _clean_directory(output_dir=output_dir)
-
-    for i, rand_seed in enumerate(rand_seeds):
-        sim = project.make_sim(seed=rand_seed)
-
-        # ensure we have a clean output directory for this specific sim
-        sim_output_dir = Path(output_dir, f"seed-{rand_seed}")
-        sim_output_dir.mkdir(parents=True)
-
-        run_sim(sim=sim, output_dir=sim_output_dir, verbose=verbose)
-
-
-def orchestrate(project: ModuleType, n_seeds: int, output_dir: Path, platform: str, dry_run: bool = False,
-                verbose: bool = False):
-    if n_seeds < 1:
-        raise ValueError(f"number of runs must be greater than 0, not {n_seeds} .")
-
-    if platform not in PLATFORMS:
-        platforms_str = ", ".join(PLATFORMS)
-        raise InvalidPlatformException(f'Unknown platform: {platform}. Available: {platforms_str}')
-
-    if dry_run:
-        return
-
-    # if more than one stochastic variation was requested, we need separate config/outputs for each.
-    rand_seeds = generate_seeds(n=n_seeds, base_seed=project.BASE_SEED)
-
-    # build and execute
-    if platform == LOCAL:
-        run_local(project=project, rand_seeds=rand_seeds, output_dir=output_dir, verbose=verbose)
-
-
-if __name__ == '__main__':
-    # parse input arguments and load the provided config
+if __name__ == "__main__":
     args = parse_args()
-
-    orchestrate(project=args.frame, output_dir=args.output_dir, n_seeds=args.n_runs, platform=args.platform,
-                verbose=args.verbose)
+    main(args=args)

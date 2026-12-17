@@ -1,0 +1,17 @@
+# Platform configuration for local filesystem execution.
+# Selected via CLI: -p / --platform local
+
+# Concrete IPlatform backend class to instantiate
+type: LocalFilesPlatform
+
+# Root directory where jobs, shared assets, attempts, and outputs are staged.
+# Relative paths resolve from the current working directory.
+stage_root: .stisim_stage
+
+# Whether to retain per-attempt logs and outputs under tasks/<task_id>/attempts/
+# after a task succeeds and promotes its canonical output.
+keep_attempts: true
+
+# Whether to delete the entire job staging directory (<stage_root>/<job_id>) after
+# collect_results() finishes copying verified outputs to the destination.
+cleanup_on_success: false
